@@ -178,6 +178,7 @@ it('allows admin and supervisor to complete an in-progress task without evidence
     $task = makeTaskForExecutionTest($provider->id);
     $task->update([
         'status' => 'in_progress',
+        'scheduled_start_at' => now()->subMinutes(15),
         'started_at' => now()->subMinutes(10),
     ]);
 
@@ -201,6 +202,7 @@ it('completes an in-progress task through the staff endpoint', function (string 
     $task = makeTaskForExecutionTest($provider->id);
     $task->update([
         'status' => 'in_progress',
+        'scheduled_start_at' => now()->subMinutes(15),
         'started_at' => now()->subMinutes(5),
     ]);
 
@@ -228,6 +230,8 @@ it('allows staff to complete a pending task', function (string $role) {
 
     $task = makeTaskForExecutionTest($provider->id);
 
+    $task->update(['scheduled_start_at' => now()->subMinute()]);
+
     authenticateApiUser($staffUser);
 
     $this->postJson("/api/tasks/{$task->id}/complete")
@@ -250,6 +254,7 @@ it('returns the name of the staff member who completed the task', function () {
     $task = makeTaskForExecutionTest($provider->id);
     $task->update([
         'status' => 'in_progress',
+        'scheduled_start_at' => now()->subMinutes(15),
         'started_at' => now()->subMinutes(10),
     ]);
 

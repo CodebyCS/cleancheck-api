@@ -9,6 +9,7 @@ use App\Modules\Tasks\Actions\CancelTask;
 use App\Modules\Tasks\Actions\UpdateTask;
 use App\Modules\Tasks\Events\TaskAssigned;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\Task;
 
 uses(RefreshDatabase::class);
 
@@ -22,7 +23,12 @@ beforeEach(function () {
 
 function reassignForNotice(int $taskId, int $providerId, int $byUserId): void
 {
-    app(UpdateTask::class)->manual($taskId, ['service_provider_id' => $providerId], $byUserId);
+    $task = Task::findOrFail($taskId);
+
+    app(UpdateTask::class)->manual($taskId, [
+        'service_provider_id' => $providerId,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
+    ], $byUserId);
 }
 
 /** @return list<string> notice types of one user, oldest first */

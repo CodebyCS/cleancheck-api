@@ -41,6 +41,7 @@ class ListTasks
         return Task::withTrashed()
             ->with(['property', 'serviceProvider.user', 'completedBy.role', 'evidenceAcceptedBy'])
             ->withExists(['videos as has_video', 'evidences as has_evidence'])
+            ->withMax('assignmentHistory as assignment_version', 'id')
             ->findOrFail($taskId);
     }
 

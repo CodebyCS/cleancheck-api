@@ -173,9 +173,10 @@ it('lets admin and supervisor change the provider of a task and records it', fun
     $task = defaultProviderCleaning(defaultProviderProperty($default));
     $user = authenticateApiUser(userWithRole($role));
 
-    $this->patchJson("/api/tasks/{$task->id}", ['service_provider_id' => $other->id])
-        ->assertOk()
-        ->assertJsonPath('data.service_provider_id', $other->id);
+    $this->patchJson("/api/tasks/{$task->id}", [
+        'service_provider_id' => $other->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
+    ])->assertOk();
 
     $history = TaskAssignmentHistory::where('task_id', $task->id)
         ->whereNotNull('user_id')

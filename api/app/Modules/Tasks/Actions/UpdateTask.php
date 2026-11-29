@@ -84,6 +84,16 @@ class UpdateTask
                         'service_provider_id' => 'A remoção da atribuição não é permitida.',
                     ]);
                 }
+                $currentVersion = (int) ($task->assignmentHistory()
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->value('id') ?? 0);
+
+                abort_if(
+                    (int) $data['expected_assignment_version'] !== $currentVersion,
+                    409,
+                    'A atribuição foi alterada por outro utilizador. Atualiza a tarefa e tenta novamente.',
+                );
                 $activeProvider = DB::table('service_providers')
                     ->join('users', 'users.id', '=', 'service_providers.user_id')
                     ->where('service_providers.id', $providerId)
