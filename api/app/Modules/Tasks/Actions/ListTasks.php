@@ -14,7 +14,7 @@ class ListTasks
     public function forStaff(array $filters): LengthAwarePaginator
     {
         $query = Task::query()
-            ->with(['property', 'serviceProvider.user', 'completedBy.role'])
+            ->with(['property', 'serviceProvider.user', 'completedBy.role', 'evidenceAcceptedBy'])
             ->withExists(['videos as has_video', 'evidences as has_evidence']);
 
         if (($filters['deleted'] ?? null) === 'only') {
@@ -39,7 +39,7 @@ class ListTasks
     public function findForStaff(int $taskId): Task
     {
         return Task::withTrashed()
-            ->with(['property', 'serviceProvider.user', 'completedBy.role'])
+            ->with(['property', 'serviceProvider.user', 'completedBy.role', 'evidenceAcceptedBy'])
             ->withExists(['videos as has_video', 'evidences as has_evidence'])
             ->findOrFail($taskId);
     }
@@ -69,7 +69,7 @@ class ListTasks
             ->when(
                 filter_var($filters['overdue'] ?? false, FILTER_VALIDATE_BOOLEAN),
                 fn ($q) => $q
-                    ->whereIn('status', ['pending', 'in_progress'])
+                    ->whereIn('status', ['pending', 'in_progress', 'rejected'])
                     ->whereNotNull('scheduled_end_at')
                     ->where('scheduled_end_at', '<', now()),
             )

@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Resources\UserResource;
+use App\Modules\Billing\Http\Controllers\MonthlyReportController;
+use App\Modules\Billing\Http\Controllers\ProviderServiceEntryController;
 use App\Modules\Billing\Http\Controllers\RateController;
+use App\Modules\Billing\Http\Controllers\ServiceEntryAdjustmentController;
 use App\Modules\Billing\Http\Controllers\ServiceEntryController;
 use App\Modules\Checklists\Http\Controllers\ChecklistTemplateController;
 use App\Modules\Checklists\Http\Controllers\TaskChecklistController;
@@ -19,6 +22,8 @@ use App\Modules\Reservations\Http\Controllers\BookingController;
 use App\Modules\Reservations\Http\Controllers\BookingNoticeController;
 use App\Modules\Tasks\Http\Controllers\TaskController;
 use App\Modules\Tasks\Http\Controllers\TaskEvidenceController;
+use App\Modules\Tasks\Http\Controllers\TaskExecutionController;
+use App\Modules\Tasks\Http\Controllers\TaskCheckoutInspectionController;
 use App\Modules\Tasks\Http\Controllers\TaskImpedimentController;
 use App\Modules\Tasks\Http\Controllers\ProviderTaskController;
 use App\Modules\Alerts\Http\Controllers\TaskAlertController;
@@ -90,6 +95,10 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::get('/tasks', [TaskController::class, 'index']);
         Route::get('/tasks/assignment-warnings', [TaskAssignmentWarningController::class, 'index']);
         Route::get('/tasks/{task}', [TaskController::class, 'show'])->whereNumber('task');
+        Route::get('/tasks/{task}/executions', [TaskExecutionController::class, 'index'])->whereNumber('task');
+        Route::post('/tasks/{task}/executions/{execution}/reject', [TaskExecutionController::class, 'reject'])
+            ->whereNumber('task')->whereNumber('execution');
+        Route::get('/tasks/{task}/checkout-inspection', [TaskCheckoutInspectionController::class, 'index'])->whereNumber('task');
         Route::get('/tasks/{task}/evidence', [TaskEvidenceController::class, 'index'])
             ->whereNumber('task');
         Route::get('/tasks/{task}/evidence/{evidence}/file', [TaskEvidenceController::class, 'file'])
@@ -100,6 +109,7 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::delete('/tasks/{task}', [TaskController::class, 'destroy'])->whereNumber('task');
         Route::post('/tasks/{task}/restore', [TaskController::class, 'restore'])->whereNumber('task');
         Route::post('/tasks/{task}/cancel', [TaskController::class, 'cancel'])->whereNumber('task');
+        Route::post('/tasks/complete-many', [TaskController::class, 'completeMany']);
         Route::post('/tasks/{task}/complete', [TaskController::class, 'complete'])->whereNumber('task');
         
         // Bookings
@@ -117,6 +127,7 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::get('/rates', [RateController::class, 'index']);
         Route::post('/rates', [RateController::class, 'store']);
         Route::get('/service-entries', [ServiceEntryController::class, 'index']);
+        Route::get('/service-entries/{serviceEntry}', [ServiceEntryController::class, 'show'])->whereNumber('serviceEntry');
         Route::post('/tasks/{task}/service-entry', [ServiceEntryController::class, 'storeForTask'])->whereNumber('task');
 
         // Checklists: versioned templates per task type (append-only)
@@ -125,6 +136,10 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::get('/checklist-templates/{checklistTemplate}', [ChecklistTemplateController::class, 'show'])
             ->whereNumber('checklistTemplate');
         Route::get('/tasks/{task}/checklist', [TaskChecklistController::class, 'showForStaff'])->whereNumber('task');
+        Route::post('/service-entries/{serviceEntry}/adjustments', [ServiceEntryAdjustmentController::class, 'store'])
+            ->whereNumber('serviceEntry');
+        Route::get('/reports/monthly', [MonthlyReportController::class, 'show']);
+        Route::get('/reports/monthly/export', [MonthlyReportController::class, 'export']);
     });
 
     Route::middleware('role:service_provider')->group(function (): void {
@@ -135,6 +150,10 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
     
         Route::get('/my/tasks', [ProviderTaskController::class, 'index']);
         Route::get('/my/tasks/{task}', [ProviderTaskController::class, 'show'])->whereNumber('task');
+        Route::get('/my/tasks/{task}/executions', [TaskExecutionController::class, 'index'])->whereNumber('task');
+        Route::post('/my/tasks/{task}/executions', [TaskExecutionController::class, 'store'])->whereNumber('task');
+        Route::get('/my/tasks/{task}/checkout-inspection', [TaskCheckoutInspectionController::class, 'index'])->whereNumber('task');
+        Route::post('/my/tasks/{task}/checkout-inspection', [TaskCheckoutInspectionController::class, 'store'])->whereNumber('task');
         Route::post('/my/tasks/{task}/evidence', [TaskEvidenceController::class, 'store'])
             ->whereNumber('task')
             ->middleware('throttle:10,1');
@@ -144,6 +163,7 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::get('/my/tasks/{task}/checklist', [TaskChecklistController::class, 'showForProvider'])->whereNumber('task');
         Route::patch('/my/tasks/{task}/checklist/items/{item}', [TaskChecklistController::class, 'markItem'])
             ->whereNumber(['task', 'item']);
+        Route::get('/my/service-entries/summary', [ProviderServiceEntryController::class, 'summary']);
     });
 
     // Legacy unlinked trial route retained for older installed builds.
