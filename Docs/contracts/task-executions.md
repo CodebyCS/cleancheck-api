@@ -45,6 +45,21 @@ Exemplo de resposta:
 
 O ficheiro usa `POST /api/my/tasks/{task}/evidence`, que valida o formato e guarda no armazenamento privado existente. A gravação posterior da execução só aceita IDs de evidências da mesma tarefa, carregadas pelo mesmo autor e ainda disponíveis no disco privado. Se a gravação dos metadados do upload falhar, o ficheiro recém-carregado é removido. O endpoint existente de upload binário não tem idempotency key; a idempotência descrita acima aplica-se à associação e persistência da execução.
 
+## Validação do envio de provas
+
+O prestador envia provas em `POST /api/my/tasks/{task}/evidence`, com
+`multipart/form-data` e o campo `file`. A API aceita fotografias até 10 MB
+e vídeos até 50 MB, nos formatos previstos pelo contrato.
+
+A consulta de gestão exige uma sessão autorizada. Um prestador fora da atribuição recebe `404` ao
+tentar enviar uma prova para a tarefa. Um token expirado recebe `401`.
+Um ficheiro incompleto, de formato inválido ou acima do limite é rejeitado com `422` quando o pedido chega à validação da API.
+
+`TaskExecutionSubmissionTest` cobre token expirado, ficheiro parcial,
+formato e tamanho inválidos, tentativa de envio para tarefa de outro
+prestador e bloqueio do download de gestão ao prestador. O teste de falha
+na gravação dos metadados confirma a remoção do ficheiro carregado.
+
 ## Consultar execução
 
 - Prestador: `GET /api/my/tasks/{task}/executions`, apenas enquanto tiver acesso atual à tarefa; após reatribuição responde `404`.
