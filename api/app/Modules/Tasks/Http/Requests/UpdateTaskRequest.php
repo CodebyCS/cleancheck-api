@@ -33,6 +33,11 @@ class UpdateTaskRequest extends FormRequest
             ],
             'agreed_amount'       => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'notes'               => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'expected_assignment_version' => [
+                'required_with:service_provider_id',
+                'integer',
+                'min:0',
+            ],
         ];
     }
 }

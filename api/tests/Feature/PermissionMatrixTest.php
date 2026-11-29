@@ -134,6 +134,7 @@ it('allows management roles to assign tasks', function (string $role) {
 
     $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $provider->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ])->assertOk();
 
     expect($task->fresh()->service_provider_id)->toBe($provider->id);

@@ -118,6 +118,7 @@ it('keeps existing assignment history when the property default changes and a ta
     authenticateApiUser($actor);
     $this->patchJson("/api/tasks/{$oldTask->id}", [
         'service_provider_id' => $providerC->id,
+        'expected_assignment_version' => (int) ($oldTask->assignmentHistory()->max('id') ?? 0),
     ])->assertOk()->assertJsonPath('data.service_provider_id', $providerC->id);
 
     $history = $oldTask->assignmentHistory()->orderBy('id')->get();

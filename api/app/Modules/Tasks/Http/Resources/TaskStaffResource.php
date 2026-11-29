@@ -20,6 +20,10 @@ class TaskStaffResource extends JsonResource
             'started_at' => $this->started_at,
             'is_overdue' => $this->resource->isOverdue(),
             'service_provider_id' => $this->service_provider_id,
+            'assignment_version' => $this->whenHas(
+                'assignment_version',
+                fn () => (int) ($this->assignment_version ?? 0),
+            ),
             'service_provider' => $this->serviceProvider?->user?->name,
             'agreed_amount' => $this->agreed_amount,
             'status' => $this->status,

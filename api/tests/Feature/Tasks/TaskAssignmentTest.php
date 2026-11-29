@@ -66,6 +66,7 @@ it('allows an administrator or supervisor to assign an active provider to a pend
 
     $response = $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $provider->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ]);
 
     $response->assertOk()
@@ -89,10 +90,12 @@ it('reflects a reassignment in staff task reads and leaves unrelated tasks uncha
 
     $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $firstProvider->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ])->assertOk();
 
     $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $currentProvider->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ])->assertOk()
         ->assertJsonPath('data.id', $task->id)
         ->assertJsonPath('data.service_provider_id', $currentProvider->id)
@@ -137,6 +140,7 @@ it('returns a schedule conflict indicator after assignment without changing the 
 
     $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $provider->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ])->assertOk()
         ->assertJsonPath('data.service_provider_id', $provider->id)
         ->assertJsonPath('assignment_warnings.0.code', 'schedule_conflict')
@@ -164,6 +168,7 @@ it('returns an empty assignment warnings array after a conflict-free assignment'
 
     $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $provider->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ])->assertOk()
         ->assertJsonPath('data.service_provider_id', $provider->id)
         ->assertJsonPath('assignment_warnings', []);
@@ -223,6 +228,7 @@ it('rejects a first assignment when the task is not pending', function (string $
 
     $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $provider->id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])
         ->assertUnprocessable();
 
@@ -240,6 +246,7 @@ it('records first assignment and successive reassignments without losing history
     foreach ([$old->id, $new->id, $old->id] as $id) {
         $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])->assertOk();
     }
 
@@ -266,6 +273,7 @@ it('allows admin and supervisor to reassign a task in non-completed states', fun
 
     $this->patchJson("/api/tasks/{$task->id}", [
         'service_provider_id' => $new->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
     ])->assertOk()
         ->assertJsonPath('data.service_provider_id', $new->id);
 
@@ -305,6 +313,7 @@ it('rejects reassignment of a completed task and rejects removal', function () {
     foreach ([$new->id, null] as $id) {
         $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])->assertUnprocessable();
     }
 
@@ -321,6 +330,7 @@ it('does not add history or change the task when the same provider is sent', fun
 
     $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $provider->id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])
         ->assertOk();
 
@@ -336,6 +346,7 @@ it('rejects removing a provider from a pending task without changing its history
 
     $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => null,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('service_provider_id');
@@ -359,6 +370,7 @@ it('rolls back the assignment when history creation fails', function () {
     try {
         $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $new->id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ]);
 
         test()->fail('A falha de histórico devia interromper a operação.');
@@ -382,6 +394,7 @@ it('changes task access between providers after reassignment and preserves histo
 
     $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $a->id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])
         ->assertOk();
 
@@ -409,6 +422,7 @@ it('changes task access between providers after reassignment and preserves histo
 
     $this->patchJson("/api/tasks/{$task->id}", [
             'service_provider_id' => $b->id,
+            'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
         ])
         ->assertOk();
 
@@ -503,4 +517,34 @@ it('hides deleted tasks from providers and rejects inactive accounts', function 
 
     $this->getJson('/api/my/tasks')->assertUnauthorized();
     $this->getJson("/api/my/tasks/{$task->id}")->assertUnauthorized();
+});
+
+it('rejects a reassignment made from an outdated assignment version', function () {
+    $original = assignmentProvider();
+    $first = assignmentProvider();
+    $second = assignmentProvider();
+    $task = assignmentTask('pending', $original->id);
+
+    authenticateApiUser(userWithRole('admin'));
+
+    $version = $this->getJson("/api/tasks/{$task->id}")
+        ->assertOk()
+        ->json('data.assignment_version');
+
+    $this->patchJson("/api/tasks/{$task->id}", [
+        'service_provider_id' => $first->id,
+        'expected_assignment_version' => $version,
+    ])->assertOk();
+
+    authenticateApiUser(userWithRole('supervisor'));
+
+    $this->patchJson("/api/tasks/{$task->id}", [
+        'service_provider_id' => $second->id,
+        'expected_assignment_version' => $version,
+    ])->assertConflict();
+
+    expect($task->fresh()->service_provider_id)->toBe($first->id)
+        ->and($task->assignmentHistory()->count())->toBe(1)
+        ->and($task->assignmentHistory()->sole()->new_service_provider_id)
+        ->toBe($first->id);
 });
