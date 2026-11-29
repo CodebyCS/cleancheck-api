@@ -158,3 +158,91 @@ it('removes the newly uploaded file if evidence metadata cannot be persisted', f
         DB::statement('DROP TRIGGER fail_evidence_metadata');
     }
 });
+
+it('rejects evidence uploads with an expired access token', function () {
+    $token = $this->author->createToken(
+        'expired-evidence-upload',
+        ['*'],
+        now()->subMinute(),
+    )->plainTextToken;
+
+    $this->withToken($token)
+        ->post("/api/my/tasks/{$this->task->id}/evidence", [
+            'file' => UploadedFile::fake()->create('fixture.jpg', 1, 'image/jpeg'),
+        ], ['Accept' => 'application/json'])
+        ->assertUnauthorized();
+
+    $this->assertDatabaseCount('task_evidences', 0);
+    expect(Storage::disk('task_evidence')->allFiles())->toBe([]);
+});
+
+it('rejects a partially uploaded evidence file without persisting it', function () {
+    authenticateApiUser($this->author);
+
+    $fixture = UploadedFile::fake()->create('fixture.jpg', 1, 'image/jpeg');
+    $partialFile = new UploadedFile(
+        $fixture->getPathname(),
+        'fixture.jpg',
+        'image/jpeg',
+        UPLOAD_ERR_PARTIAL,
+        true,
+    );
+
+    $this->post("/api/my/tasks/{$this->task->id}/evidence", [
+        'file' => $partialFile,
+    ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('file');
+
+    $this->assertDatabaseCount('task_evidences', 0);
+    expect(Storage::disk('task_evidence')->allFiles())->toBe([]);
+});
+
+it('rejects unsupported or oversized evidence files', function (
+    string $name,
+    int $sizeKb,
+    string $mimeType,
+) {
+    authenticateApiUser($this->author);
+
+    $this->post("/api/my/tasks/{$this->task->id}/evidence", [
+        'file' => UploadedFile::fake()->create($name, $sizeKb, $mimeType),
+    ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('file');
+
+    $this->assertDatabaseCount('task_evidences', 0);
+    expect(Storage::disk('task_evidence')->allFiles())->toBe([]);
+})->with([
+    'unsupported format' => ['fixture.txt', 1, 'text/plain'],
+    'photo over 10 MB' => ['fixture.jpg', 10_241, 'image/jpeg'],
+    'video over 50 MB' => ['fixture.mp4', 51_201, 'video/mp4'],
+]);
+
+it('rejects evidence uploads to a task assigned to another provider', function () {
+    authenticateApiUser($this->author);
+
+    $otherUser = userWithRole('service_provider');
+    $otherProvider = $otherUser->serviceProvider()->create([
+        'phone' => '910000002',
+    ]);
+    $otherTask = Task::factory()->inProgress()->create([
+        'service_provider_id' => $otherProvider->id,
+    ]);
+
+    $this->post("/api/my/tasks/{$otherTask->id}/evidence", [
+        'file' => UploadedFile::fake()->create('fixture.jpg', 1, 'image/jpeg'),
+    ], ['Accept' => 'application/json'])
+        ->assertNotFound();
+
+    $this->assertDatabaseCount('task_evidences', 0);
+    expect(Storage::disk('task_evidence')->allFiles())->toBe([]);
+});
+
+it('forbids providers from using the management evidence download route', function () {
+    authenticateApiUser($this->author);
+    $evidence = executionEvidence($this->task, $this->author->id);
+
+    $this->getJson("/api/tasks/{$this->task->id}/evidence/{$evidence->id}/file")
+        ->assertForbidden();
+});
