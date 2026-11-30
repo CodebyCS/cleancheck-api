@@ -181,3 +181,19 @@ recebe `403`.
 7. Como prestador atualmente atribuído, repetir `POST /api/my/tasks/{task}/executions` com novo UUID, `correction_of_execution_id`, respostas corrigidas e novas evidências; confirmar que a nova tentativa fica na mesma tarefa e a rejeitada/provas anteriores continuam no histórico.
 
 Testes automatizados relacionados: `php artisan test tests/Feature/Tasks/TaskExecutionSubmissionTest.php` e `php artisan test tests/Feature/Tasks/TaskExecutionRejectionTest.php`.
+
+### Ensaio manual no emulador: interrupção de rede ao guardar notas
+
+1. Foi introduzida uma nota temporária numa tarefa em curso; não foram alteradas respostas do checklist nem concluída a tarefa.
+2. O modo de avião foi ativado e o Android indicou ausência de serviço móvel.
+3. Ao selecionar **Guardar notas** sem ligação, o botão mostrou **A guardar...** e, após cerca de três segundos, voltou a **Guardar notas**. O texto permaneceu no campo e foi limpo manualmente; não foi apresentada confirmação de gravação nem erro explícito.
+
+**Resultado:** o texto manteve-se no formulário após a tentativa sem ligação, mas a gravação no servidor não foi confirmada. Este ensaio cobre uma tentativa de gravação já sem rede; não simula a interrupção depois de um pedido começar a ser enviado nem confirma a recuperação após reconexão. Esses cenários permanecem por validar.
+
+### Recuperação e sincronização após reconexão
+
+1. Depois de restabelecer a rede (Wi-Fi `AndroidWifi` ligado e ligação móvel T-Mobile novamente disponível), a tarefa apresentou a mensagem de rascunho recuperado: **Recuperámos notas que ainda não foram enviadas. Carrega em “Guardar notas” para enviar.** O texto temporário introduzido antes da interrupção estava presente uma única vez no campo.
+2. Ao selecionar **Guardar notas**, a aplicação apresentou **Notas guardadas.** e deixou de mostrar o aviso de rascunho pendente.
+3. Não foi observada duplicação na interface: a nota continuou como um único valor no campo da tarefa. Não foi consultada a API nem uma contagem de registos; a ausência de duplicação no servidor não ficou verificada de forma independente.
+
+**Limpeza:** o marcador temporário `TESTE_RECUPERACAO_TMP` foi sincronizado e permanece guardado na tarefa. A remoção não foi concluída nesta sessão.
