@@ -201,7 +201,7 @@ it('forbids a service provider from changing the provider of a task', function (
         ->and(TaskAssignmentHistory::where('task_id', $task->id)->first()->user_id)->toBeNull();
 });
 
-it('flags inactive providers, schedule conflicts and unassigned tasks', function () {
+it('flags inactive providers and unassigned tasks', function () {
     $busy = createServiceProvider('ocupado@example.test');
     $leaving = createServiceProvider('sai@example.test');
     $property = defaultProviderProperty(null);
@@ -224,9 +224,9 @@ it('flags inactive providers, schedule conflicts and unassigned tasks', function
         ->json('data'))
         ->keyBy('task_id');
 
-    expect($warnings)->toHaveCount(4)
-        ->and($warnings[$first->id]['warnings'])->toBe([['code' => 'schedule_conflict', 'conflicting_task_ids' => [$second->id]]])
-        ->and($warnings[$second->id]['warnings'][0]['conflicting_task_ids'])->toBe([$first->id])
+    expect($warnings)->toHaveCount(2)
+        ->and($warnings->has($first->id))->toBeFalse()
+        ->and($warnings->has($second->id))->toBeFalse()
         ->and($warnings[$inactive->id]['warnings'][0]['code'])->toBe('provider_inactive')
         ->and($warnings[$unassigned->id]['warnings'][0]['code'])->toBe('unassigned');
 
@@ -239,31 +239,17 @@ it('flags inactive providers, schedule conflicts and unassigned tasks', function
     $this->assertSame($historyCountBefore, TaskAssignmentHistory::count());
 });
 
-it('does not report a schedule conflict when tasks for the same provider do not overlap', function () {
+it('does not report schedule conflicts for overlapping tasks of the same provider', function () {
     $provider = createServiceProvider('sem-conflito@example.test');
     $property = defaultProviderProperty(null);
-    $first = Task::factory()->create([
-        'property_id' => $property->id,
-        'service_provider_id' => $provider->id,
-        'scheduled_start_at' => '2030-01-07 09:00:00',
-        'scheduled_end_at' => '2030-01-07 10:00:00',
-    ]);
-    $second = Task::factory()->create([
-        'property_id' => $property->id,
-        'service_provider_id' => $provider->id,
-        'scheduled_start_at' => '2030-01-07 10:00:00',
-        'scheduled_end_at' => '2030-01-07 11:00:00',
-    ]);
-    $historyCountBefore = TaskAssignmentHistory::count();
+    $window = ['scheduled_start_at' => '2030-01-07 11:30:00', 'scheduled_end_at' => '2030-01-07 14:30:00'];
+    Task::factory()->create(['property_id' => $property->id, 'service_provider_id' => $provider->id, ...$window]);
+    Task::factory()->create(['property_id' => $property->id, 'service_provider_id' => $provider->id, ...$window]);
     authenticateApiUser(userWithRole('admin'));
 
-    $response = $this->getJson("/api/tasks/assignment-warnings?property_id={$property->id}")
-        ->assertOk();
-
-    expect(collect($response->json('data'))->pluck('task_id')->all())->toBeEmpty()
-        ->and($first->fresh()->service_provider_id)->toBe($provider->id)
-        ->and($second->fresh()->service_provider_id)->toBe($provider->id);
-    $this->assertSame($historyCountBefore, TaskAssignmentHistory::count());
+    $this->getJson("/api/tasks/assignment-warnings?property_id={$property->id}")
+        ->assertOk()
+        ->assertExactJson(['data' => []]);
 });
 
 it('allows admins and supervisors to list assignment warnings', function (string $role) {

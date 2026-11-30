@@ -5,8 +5,6 @@ namespace App\Modules\Properties\Services;
 use App\Models\Task;
 use App\Modules\Properties\Models\Property;
 use App\Modules\Properties\Models\ServiceProvider;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 
 /**
  * Open tasks (pending or in progress) that need attention from management.
@@ -21,8 +19,6 @@ class TaskAssignmentWarnings
     public const UNASSIGNED = 'unassigned';
 
     public const PROVIDER_INACTIVE = 'provider_inactive';
-
-    public const SCHEDULE_CONFLICT = 'schedule_conflict';
 
     private const OPEN_STATUSES = ['pending', 'in_progress'];
 
@@ -48,11 +44,8 @@ class TaskAssignmentWarnings
             ->pluck('id')
             ->flip();
 
-        // Conflicts are checked against all open tasks of the provider, not only the filtered ones.
-        $conflicts = $this->conflicts($tasks->pluck('service_provider_id')->filter()->unique());
-
         return $tasks
-            ->map(function (Task $task) use ($properties, $activeProviderIds, $conflicts) {
+            ->map(function (Task $task) use ($properties, $activeProviderIds) {
                 $property = $properties->get($task->property_id);
                 $defaultProviderId = $property?->responsible_service_provider_id;
                 $warnings = [];
@@ -63,16 +56,8 @@ class TaskAssignmentWarnings
                         ! $activeProviderIds->has($defaultProviderId) => self::DEFAULT_PROVIDER_INACTIVE,
                         default => self::UNASSIGNED,
                     }];
-                } else {
-                    if (! $activeProviderIds->has($task->service_provider_id)) {
-                        $warnings[] = ['code' => self::PROVIDER_INACTIVE];
-                    }
-
-                    $conflictingIds = $conflicts->get($task->id, []);
-
-                    if ($conflictingIds !== []) {
-                        $warnings[] = ['code' => self::SCHEDULE_CONFLICT, 'conflicting_task_ids' => $conflictingIds];
-                    }
+                } elseif (! $activeProviderIds->has($task->service_provider_id)) {
+                    $warnings[] = ['code' => self::PROVIDER_INACTIVE];
                 }
 
                 if ($warnings === []) {
@@ -95,65 +80,5 @@ class TaskAssignmentWarnings
             ->filter()
             ->values()
             ->all();
-    }
-
-    /** @return list<array{code: string, conflicting_task_ids: list<int>}> */
-    public function scheduleConflictsForTask(Task $task): array
-    {
-        $taskWarning = collect($this->list((int) $task->property_id))
-            ->firstWhere('task_id', $task->id);
-
-        return collect($taskWarning['warnings'] ?? [])
-            ->filter(fn (array $warning) => $warning['code'] === self::SCHEDULE_CONFLICT)
-            ->values()
-            ->all();
-    }
-
-    /**
-     * Open tasks of the same provider whose windows overlap, keyed by task id.
-     *
-     * @param  Collection<int, int>  $providerIds
-     * @return Collection<int, list<int>>
-     */
-    private function conflicts(Collection $providerIds): Collection
-    {
-        if ($providerIds->isEmpty()) {
-            return collect();
-        }
-
-        $byProvider = Task::query()
-            ->whereIn('status', self::OPEN_STATUSES)
-            ->whereIn('service_provider_id', $providerIds)
-            ->whereNotNull('scheduled_start_at')
-            ->get(['id', 'service_provider_id', 'scheduled_start_at', 'scheduled_end_at'])
-            ->groupBy('service_provider_id');
-
-        $result = [];
-
-        foreach ($byProvider as $tasks) {
-            foreach ($tasks as $task) {
-                foreach ($tasks as $other) {
-                    if ($task->id !== $other->id && $this->overlaps($task, $other)) {
-                        $result[$task->id][] = $other->id;
-                    }
-                }
-            }
-        }
-
-        return collect($result);
-    }
-
-    // A task without an end is treated as a single moment at its start.
-    private function overlaps(Task $a, Task $b): bool
-    {
-        $aEnd = $a->scheduled_end_at ?? $a->scheduled_start_at;
-        $bEnd = $b->scheduled_end_at ?? $b->scheduled_start_at;
-
-        return $this->before($a->scheduled_start_at, $bEnd) && $this->before($b->scheduled_start_at, $aEnd);
-    }
-
-    private function before(Carbon $start, Carbon $end): bool
-    {
-        return $start->lt($end);
     }
 }

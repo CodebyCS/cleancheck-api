@@ -3,7 +3,6 @@
 namespace App\Modules\Tasks\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Modules\Properties\Services\TaskAssignmentWarnings;
 use App\Modules\Tasks\Actions\CancelTask;
 use App\Modules\Tasks\Actions\CompleteTask;
 use App\Modules\Tasks\Actions\CreateManualTask;
@@ -52,7 +51,6 @@ class TaskController extends Controller
         UpdateTaskRequest $request,
         int $task,
         UpdateTask $action,
-        TaskAssignmentWarnings $assignmentWarnings,
     ): JsonResponse {
         $updatedTask = $action->manual(
             $task,
@@ -60,11 +58,7 @@ class TaskController extends Controller
             $request->user()->id,
         );
 
-        return (new TaskStaffResource($updatedTask))
-            ->additional([
-                'assignment_warnings' => $assignmentWarnings->scheduleConflictsForTask($updatedTask),
-            ])
-            ->response();
+        return (new TaskStaffResource($updatedTask))->response();
     }
 
     public function completeMany(Request $request, CompleteTask $action): AnonymousResourceCollection
