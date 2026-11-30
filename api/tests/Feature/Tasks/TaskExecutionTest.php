@@ -44,7 +44,7 @@ function makeTaskForExecutionTest(int $serviceProviderId): Task
         'service_provider_id' => $serviceProviderId,
         'type' => 'checkout_cleaning',
         'status' => 'pending',
-        'scheduled_start_at' => $now->copy()->addDay(),
+        'scheduled_start_at' => $now->copy()->subDay(),
     ]);
 }
 
