@@ -102,7 +102,7 @@ class CompleteTask
 
         if (now()->lt($task->scheduled_start_at)) {
             throw ValidationException::withMessages([
-                'scheduled_start_at' => 'A tarefa só pode ser concluída a partir do horário agendado.',
+                'scheduled_start_at' => "A tarefa #{$task->id} só pode ser concluída a partir do horário agendado.",
             ]);
         }
 
