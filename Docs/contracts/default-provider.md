@@ -37,8 +37,6 @@ Continua a ser feita em `PATCH /api/tasks/{id}` com `service_provider_id`, apena
 
 `GET /api/tasks/assignment-warnings`, apenas `admin` e `supervisor`. Filtro opcional `?property_id=`.
 
-O indicador `schedule_conflict` é devolvido nesta listagem, dentro de `data[].warnings[]`, e inclui `conflicting_task_ids`. Após atribuir ou reatribuir uma tarefa, `PATCH /api/tasks/{id}` também devolve os conflitos dessa tarefa no array de nível superior `assignment_warnings`; sem conflito, devolve `[]`. O PATCH mantém o prestador pedido e nunca escolhe outro automaticamente. Os dois contratos têm âmbitos diferentes: um descreve a lista de avisos da gestão e o outro o resultado da alteração individual.
-
 Lista as tarefas abertas (`pending` ou `in_progress`, não eliminadas) que precisam de atenção, ordenadas pelo início agendado. Os avisos são calculados em cada pedido e desaparecem quando a causa é resolvida. O endpoint não atribui nem troca prestadores.
 
 | Código | Quando |
@@ -47,7 +45,6 @@ Lista as tarefas abertas (`pending` ou `in_progress`, não eliminadas) que preci
 | `default_provider_inactive` | Tarefa sem prestador porque o prestador padrão está inativo |
 | `unassigned` | Tarefa sem prestador, mas o imóvel já tem prestador padrão ativo (por exemplo, tarefa criada antes) |
 | `provider_inactive` | O prestador atribuído foi desativado depois da atribuição |
-| `schedule_conflict` | O prestador atribuído tem outra tarefa aberta com janela sobreposta; inclui `conflicting_task_ids` |
 
 ```json
 {
@@ -63,14 +60,14 @@ Lista as tarefas abertas (`pending` ou `in_progress`, não eliminadas) que preci
       "service_provider_id": 4,
       "default_service_provider_id": 4,
       "warnings": [
-        { "code": "schedule_conflict", "conflicting_task_ids": [22] }
+        { "code": "provider_inactive" }
       ]
     }
   ]
 }
 ```
 
-- Uma tarefa sem fim agendado conta como um momento único no início, para efeitos de conflito.
+- A API não avisa sobre tarefas do mesmo prestador com horários sobrepostos.
 - `property_id` não numérico responde `422`.
 
 ## Rollback da migration do autor de sistema
