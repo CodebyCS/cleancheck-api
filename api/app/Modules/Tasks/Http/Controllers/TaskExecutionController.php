@@ -72,6 +72,34 @@ class TaskExecutionController extends Controller
         ];
     }
 
+    public function reviewQueue(): JsonResponse
+    {
+        $records = TaskExecution::query()
+            ->whereHas('task')
+            ->where('id', function ($query) {
+                $query->from('task_executions as latest')
+                    ->selectRaw('MAX(latest.id)')
+                    ->whereColumn('latest.task_id', 'task_executions.task_id');
+            })
+            ->whereDoesntHave('rejection')
+            ->whereNotExists(function ($query) {
+                $query->from('task_audit_events as audit')
+                    ->selectRaw('1')
+                    ->whereColumn('audit.task_execution_id', 'task_executions.id')
+                    ->whereIn('audit.action', [
+                        'execution_approved',
+                        'execution_rejected',
+                    ]);
+            })
+            ->with(['evidences', 'rejection'])
+            ->orderByDesc('id')
+            ->paginate(20);
+
+        $records->through(fn (TaskExecution $record): array => $this->payload($record));
+
+        return response()->json($records);
+    }
+
     public function approve(
         Request $request,
         int $task,

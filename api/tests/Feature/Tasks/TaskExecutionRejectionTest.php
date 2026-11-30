@@ -198,6 +198,11 @@ it('stores a correction as a new execution on the same task and preserves the re
     Storage::disk('task_evidence')->assertExists(TaskEvidence::findOrFail($newEvidenceId)->path);
 
     authenticateApiUser(userWithRole('supervisor'));
+    $this->getJson('/api/task-executions/review-queue')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $correctionId)
+        ->assertJsonPath('data.0.correction_of_execution_id', $rejectedId);
     $this->postJson("/api/tasks/{$this->task->id}/executions/{$rejectedId}/reject", [
         'reason' => 'This older attempt must not be rejected again.',
     ])->assertUnprocessable()->assertJsonValidationErrors('execution_id');
@@ -343,4 +348,29 @@ it('forbids a provider from approving an execution', function () {
     ])->assertForbidden();
 
     $this->assertDatabaseCount('task_audit_events', 0);
+});
+
+it('removes reviewed executions from the staff queue', function (string $decision) {
+    $executionId = createTaskExecutionForRejectionTest();
+
+    authenticateApiUser(userWithRole('supervisor'));
+
+    $this->getJson('/api/task-executions/review-queue')
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $executionId);
+
+    $this->postJson(
+        "/api/tasks/{$this->task->id}/executions/{$executionId}/{$decision}",
+        ['reason' => 'Decisão de revisão para validação.'],
+    )->assertCreated();
+
+    $this->getJson('/api/task-executions/review-queue')
+        ->assertOk()
+        ->assertJsonCount(0, 'data');
+})->with(['approve', 'reject']);
+
+it('forbids providers from reading the staff review queue', function () {
+    authenticateApiUser($this->author);
+
+    $this->getJson('/api/task-executions/review-queue')->assertForbidden();
 });
