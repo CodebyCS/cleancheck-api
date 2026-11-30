@@ -135,6 +135,21 @@ Os alertas operacionais em [`alerts.md`](alerts.md) continuam distintos deste fl
 
 Não houve demonstração deste fluxo num aparelho real. A validação no dispositivo depende da integração mobile e permanece por executar nesta issue da API.
 
+## Auditoria de revisão e intervenção
+
+A aprovação e a rejeição guardam a execução revista, o revisor
+autenticado, o motivo e o instante da decisão. A autoria original da
+execução é preservada. Uma segunda decisão sobre a mesma execução
+devolve `409`.
+
+A aprovação regista a decisão de revisão. A rejeição coloca a tarefa
+em `rejected` e permite o fluxo de correção.
+
+A conclusão pela gestão e a aceitação de falta de prova registam o
+utilizador autenticado, o prestador atribuído no momento da intervenção
+(quando existe), o motivo e o instante. A ação e o evento são gravados
+na mesma transação.
+
 ## Validação local
 
 1. Autenticar um prestador ativo atribuído à tarefa.

@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Models\Task;
-use App\Models\User;
 use App\Modules\Checklists\Models\ChecklistTemplate;
 use App\Modules\Checklists\Models\TaskChecklist;
 use App\Modules\Checklists\Services\PublishChecklistVersion;
@@ -291,7 +290,9 @@ it('does not block task completion when the checklist is incomplete', function (
 
     authenticateApiUser(userWithRole('admin'));
 
-    $this->postJson("/api/tasks/{$task->id}/complete")->assertOk();
+    $this->postJson("/api/tasks/{$task->id}/complete", [
+        'reason' => 'Conclusão pela gestão para validação da checklist.',
+    ])->assertOk();
 
     expect($task->fresh()->status)->toBe('completed');
 });

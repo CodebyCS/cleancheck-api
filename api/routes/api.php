@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Resources\UserResource;
+use App\Modules\Alerts\Http\Controllers\TaskAlertController;
 use App\Modules\Billing\Http\Controllers\MonthlyReportController;
 use App\Modules\Billing\Http\Controllers\ProviderServiceEntryController;
 use App\Modules\Billing\Http\Controllers\RateController;
@@ -15,21 +16,22 @@ use App\Modules\Properties\Http\Controllers\PropertyController;
 use App\Modules\Properties\Http\Controllers\ServiceProviderController;
 use App\Modules\Properties\Http\Controllers\ServiceProviderPhotoController;
 use App\Modules\Properties\Http\Controllers\TaskAssignmentWarningController;
-use App\Modules\Reservations\Http\Controllers\IcalImportController;
-use App\Modules\Reservations\Http\Controllers\IcalReadController;
-use App\Modules\Reservations\Http\Controllers\BookingSourceController;
 use App\Modules\Reservations\Http\Controllers\BookingController;
 use App\Modules\Reservations\Http\Controllers\BookingNoticeController;
+use App\Modules\Reservations\Http\Controllers\BookingSourceController;
+use App\Modules\Reservations\Http\Controllers\IcalImportController;
+use App\Modules\Reservations\Http\Controllers\IcalReadController;
+use App\Modules\Tasks\Http\Controllers\ProviderTaskController;
+use App\Modules\Tasks\Http\Controllers\TaskCheckoutInspectionController;
 use App\Modules\Tasks\Http\Controllers\TaskController;
 use App\Modules\Tasks\Http\Controllers\TaskEvidenceController;
 use App\Modules\Tasks\Http\Controllers\TaskExecutionController;
-use App\Modules\Tasks\Http\Controllers\TaskCheckoutInspectionController;
 use App\Modules\Tasks\Http\Controllers\TaskImpedimentController;
-use App\Modules\Tasks\Http\Controllers\ProviderTaskController;
-use App\Modules\Alerts\Http\Controllers\TaskAlertController;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\PersonalAccessToken;
 
 // Public Diagnosis
 Route::get('/health', function (): JsonResponse {
@@ -43,7 +45,7 @@ Route::post('/mobile/login', [AuthController::class, 'loginMobile'])
     ->middleware('throttle:5,1');
 Route::post('/mobile/refresh', [AuthController::class, 'refreshMobile'])
     ->middleware('throttle:10,1');
-Route::post('/mobile/logout-with-refresh', [AuthController::class, 'logoutMobileWithRefresh'],)
+Route::post('/mobile/logout-with-refresh', [AuthController::class, 'logoutMobileWithRefresh'])
     ->middleware('throttle:10,1');
 
 // Photo links are generated only for authorized viewers and expire.
@@ -57,23 +59,22 @@ Route::post('/mobile/logout', [AuthController::class, 'logoutMobile'])
     ->middleware('auth:sanctum');
 
 // Transactions that require identification and an active account.
-Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
+Route::middleware(['auth:sanctum', 'access.valid'])->group(function (): void {
     Route::get('/user', function (Request $request) {
-            $token = $request->user()->currentAccessToken();
-            $expiresAt = $token instanceof
-                \Laravel\Sanctum\PersonalAccessToken
-                ? $token->expires_at?->toIso8601String()
-                : \Carbon\CarbonImmutable::createFromTimestamp(
-                    (int) $request->session()->get('access_expires_at')
-                )->toIso8601String();
+        $token = $request->user()->currentAccessToken();
+        $expiresAt = $token instanceof PersonalAccessToken
+            ? $token->expires_at?->toIso8601String()
+            : CarbonImmutable::createFromTimestamp(
+                (int) $request->session()->get('access_expires_at')
+            )->toIso8601String();
 
-            return (new UserResource($request->user()))
-                ->additional(['meta' => ['expires_at' => $expiresAt]]);
+        return (new UserResource($request->user()))
+            ->additional(['meta' => ['expires_at' => $expiresAt]]);
 
     });
 
     Route::get('/profile', [ProfileController::class, 'show']);
-    
+
     // Booking notices: every user reads only their own.
     Route::get('/booking-notices', [BookingNoticeController::class, 'index']);
     Route::get('/booking-notices/{notice}', [BookingNoticeController::class, 'show'])
@@ -111,7 +112,10 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::post('/tasks/{task}/cancel', [TaskController::class, 'cancel'])->whereNumber('task');
         Route::post('/tasks/complete-many', [TaskController::class, 'completeMany']);
         Route::post('/tasks/{task}/complete', [TaskController::class, 'complete'])->whereNumber('task');
-        
+        Route::post('/tasks/{task}/executions/{execution}/approve', [TaskExecutionController::class, 'approve'])
+            ->whereNumber('task')
+            ->whereNumber('execution');
+
         // Bookings
         Route::get('/properties/{property}/bookings', [BookingController::class, 'index'])
             ->whereNumber('property');
@@ -147,7 +151,7 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
         Route::post('/my/tasks/{task}/evidence-trials', [EvidenceTrialController::class, 'storeForTask'])
             ->whereNumber('task')
             ->middleware('throttle:10,1');
-    
+
         Route::get('/my/tasks', [ProviderTaskController::class, 'index']);
         Route::get('/my/tasks/{task}', [ProviderTaskController::class, 'show'])->whereNumber('task');
         Route::get('/my/tasks/{task}/executions', [TaskExecutionController::class, 'index'])->whereNumber('task');
@@ -191,4 +195,3 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function () : void {
     Route::patch('/service-providers/{serviceProvider}/deactivate', [ServiceProviderController::class, 'deactivate'])->whereNumber('serviceProvider');
     Route::post('/service-providers/{serviceProvider}/photo', [ServiceProviderPhotoController::class, 'store'])->whereNumber('serviceProvider');
 });
-

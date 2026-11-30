@@ -3,28 +3,23 @@
 namespace App\Modules\Tasks\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-
-use App\Modules\Tasks\Http\Requests\StoreTaskRequest;
-use App\Modules\Tasks\Http\Requests\UpdateTaskRequest;
-use App\Modules\Tasks\Http\Requests\ListTasksRequest;
-
-use App\Modules\Tasks\Http\Resources\TaskStaffResource;
-
-use App\Modules\Tasks\Actions\CreateManualTask;
-use App\Modules\Tasks\Actions\DeleteTask;
-use App\Modules\Tasks\Actions\RestoreTask;
-use App\Modules\Tasks\Actions\UpdateTask;
-use App\Modules\Tasks\Actions\ListTasks;
+use App\Modules\Properties\Services\TaskAssignmentWarnings;
 use App\Modules\Tasks\Actions\CancelTask;
 use App\Modules\Tasks\Actions\CompleteTask;
-use App\Modules\Properties\Services\TaskAssignmentWarnings;
-
+use App\Modules\Tasks\Actions\CreateManualTask;
+use App\Modules\Tasks\Actions\DeleteTask;
+use App\Modules\Tasks\Actions\ListTasks;
+use App\Modules\Tasks\Actions\RestoreTask;
+use App\Modules\Tasks\Actions\UpdateTask;
+use App\Modules\Tasks\Http\Requests\ListTasksRequest;
+use App\Modules\Tasks\Http\Requests\StoreTaskRequest;
+use App\Modules\Tasks\Http\Requests\UpdateTaskRequest;
+use App\Modules\Tasks\Http\Resources\TaskStaffResource;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Response;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
-
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
@@ -58,8 +53,7 @@ class TaskController extends Controller
         int $task,
         UpdateTask $action,
         TaskAssignmentWarnings $assignmentWarnings,
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $updatedTask = $action->manual(
             $task,
             $request->validated(),
@@ -79,11 +73,13 @@ class TaskController extends Controller
             'task_ids' => ['required', 'array', 'min:1', 'max:100'],
             'task_ids.*' => ['required', 'integer', 'distinct', Rule::exists('tasks', 'id')->whereNull('deleted_at')],
             'accept_missing_evidence' => ['sometimes', 'boolean'],
+            'reason' => ['required', 'string', 'max:500'],
         ]);
 
         $tasks = $action->forStaffMany(
             $validated['task_ids'],
             $request->user()->id,
+            $validated['reason'],
             $validated['accept_missing_evidence'] ?? false,
         );
 
@@ -98,14 +94,18 @@ class TaskController extends Controller
         int $task,
         CompleteTask $action,
     ): TaskStaffResource {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
         $completedTask = $action->forStaff(
             $task,
             $request->user()->id,
+            $validated['reason'],
         );
 
         return new TaskStaffResource($completedTask);
     }
-
 
     public function restore(Request $request, int $task, RestoreTask $action): JsonResponse
     {
@@ -121,7 +121,6 @@ class TaskController extends Controller
 
         return response()->noContent();
     }
-
 
     /**
      * Remove the specified resource from storage.

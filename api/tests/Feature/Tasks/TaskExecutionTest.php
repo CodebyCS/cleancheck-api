@@ -1,10 +1,9 @@
 <?php
 
 use App\Models\Task;
+use App\Modules\Tasks\Actions\CompleteTask;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use App\Modules\Tasks\Actions\CompleteTask;
-use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -185,6 +184,7 @@ it('allows admin and supervisor to complete an in-progress task without evidence
     $completedTask = app(CompleteTask::class)->forStaff(
         $task->id,
         $staffUser->id,
+        'Conclusão pela gestão para validação do teste.',
     );
 
     expect($completedTask->status)->toBe('completed')
@@ -208,7 +208,9 @@ it('completes an in-progress task through the staff endpoint', function (string 
 
     authenticateApiUser($staffUser);
 
-    $this->postJson("/api/tasks/{$task->id}/complete")
+    $this->postJson("/api/tasks/{$task->id}/complete", [
+        'reason' => 'Conclusão pela gestão para validação do teste.',
+    ])
         ->assertOk()
         ->assertJsonPath('data.id', $task->id)
         ->assertJsonPath('data.status', 'completed')
@@ -234,7 +236,9 @@ it('allows staff to complete a pending task', function (string $role) {
 
     authenticateApiUser($staffUser);
 
-    $this->postJson("/api/tasks/{$task->id}/complete")
+    $this->postJson("/api/tasks/{$task->id}/complete", [
+        'reason' => 'Conclusão de tarefa pendente pela gestão.',
+    ])
         ->assertOk()
         ->assertJsonPath('data.status', 'completed')
         ->assertJsonPath('data.completed_by', $staffUser->name);
@@ -258,7 +262,11 @@ it('returns the name of the staff member who completed the task', function () {
         'started_at' => now()->subMinutes(10),
     ]);
 
-    app(CompleteTask::class)->forStaff($task->id, $staffUser->id);
+    app(CompleteTask::class)->forStaff(
+        $task->id,
+        $staffUser->id,
+        'Conclusão pela gestão para validar o nome do responsável.',
+    );
 
     authenticateApiUser($staffUser);
     $this->getJson("/api/tasks/{$task->id}")
@@ -298,3 +306,121 @@ it('allows the assigned provider to update and clear notes while the task is in 
 
     expect($task->fresh()->provider_notes)->toBeNull();
 });
+
+it('records who completed a task on behalf of a provider only once', function () {
+    $this->freezeTime();
+
+    $providerUser = userWithRole('service_provider');
+    $provider = $providerUser->serviceProvider()->create([
+        'phone' => '910000108',
+    ]);
+
+    $task = Task::factory()->inProgress()->create([
+        'service_provider_id' => $provider->id,
+        'scheduled_start_at' => now()->subHour(),
+    ]);
+
+    $supervisor = userWithRole('supervisor');
+    $reason = 'O prestador ficou sem acesso à aplicação.';
+    $url = "/api/tasks/{$task->id}/complete";
+
+    authenticateApiUser($supervisor);
+
+    $this->postJson($url, ['reason' => $reason])->assertOk();
+    $this->postJson($url, ['reason' => 'Motivo de um pedido repetido.'])->assertOk();
+
+    $this->assertDatabaseHas('task_audit_events', [
+        'task_id' => $task->id,
+        'actor_user_id' => $supervisor->id,
+        'represented_service_provider_id' => $provider->id,
+        'action' => 'staff_completed',
+        'reason' => $reason,
+        'occurred_at' => now()->toDateTimeString(),
+    ]);
+
+    $this->assertDatabaseCount('task_audit_events', 1);
+    expect($task->fresh()->completed_by_user_id)->toBe($supervisor->id);
+});
+
+it('rolls back staff completion and audit records if a later task in the batch fails', function () {
+    $firstTask = Task::factory()->inProgress()->create([
+        'scheduled_start_at' => now()->subHour(),
+    ]);
+
+    $futureTask = Task::factory()->inProgress()->create([
+        'scheduled_start_at' => now()->addDay(),
+    ]);
+
+    authenticateApiUser(userWithRole('supervisor'));
+
+    $this->postJson('/api/tasks/complete-many', [
+        'task_ids' => [$firstTask->id, $futureTask->id],
+        'reason' => 'Conclusão em lote para validação.',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('scheduled_start_at');
+
+    expect($firstTask->fresh()->status)->toBe('in_progress')
+        ->and($futureTask->fresh()->status)->toBe('in_progress');
+
+    $this->assertDatabaseCount('task_audit_events', 0);
+});
+
+it('audits when a supervisor accepts missing evidence', function () {
+    $this->freezeTime();
+
+    $providerUser = userWithRole('service_provider');
+    $provider = $providerUser->serviceProvider()->create([
+        'phone' => '910000109',
+    ]);
+
+    $task = Task::factory()->inProgress()->create([
+        'service_provider_id' => $provider->id,
+        'status' => 'completed',
+        'completed_at' => now()->subHour(),
+        'completed_by_user_id' => $providerUser->id,
+    ]);
+
+    $supervisor = userWithRole('supervisor');
+    $reason = 'A fotografia ficou indisponível após a vistoria.';
+    authenticateApiUser($supervisor);
+
+    $this->postJson('/api/tasks/complete-many', [
+        'task_ids' => [$task->id],
+        'accept_missing_evidence' => true,
+        'reason' => $reason,
+    ])->assertOk();
+
+    $this->assertDatabaseHas('task_audit_events', [
+        'task_id' => $task->id,
+        'actor_user_id' => $supervisor->id,
+        'represented_service_provider_id' => $provider->id,
+        'action' => 'missing_evidence_accepted',
+        'reason' => $reason,
+        'occurred_at' => now()->toDateTimeString(),
+    ]);
+
+    $task->refresh();
+    expect($task->completed_by_user_id)->toBe($providerUser->id)
+        ->and($task->evidence_accepted_by_user_id)->toBe($supervisor->id);
+});
+
+it('requires a reason for staff completion', function (bool $batch) {
+    $task = Task::factory()->inProgress()->create([
+        'scheduled_start_at' => now()->subHour(),
+    ]);
+
+    authenticateApiUser(userWithRole('supervisor'));
+
+    $url = $batch ? '/api/tasks/complete-many' : "/api/tasks/{$task->id}/complete";
+    $body = $batch ? ['task_ids' => [$task->id]] : [];
+
+    $this->postJson($url, $body)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason');
+
+    expect($task->fresh()->status)->toBe('in_progress');
+    $this->assertDatabaseCount('task_audit_events', 0);
+})->with([
+    'individual' => [false],
+    'batch' => [true],
+]);

@@ -7,6 +7,7 @@ use App\Models\Task;
 use App\Models\TaskExecution;
 use App\Modules\Tasks\Http\Requests\RejectTaskExecutionRequest;
 use App\Modules\Tasks\Http\Requests\StoreTaskExecutionRequest;
+use App\Modules\Tasks\Services\ApproveTaskExecution;
 use App\Modules\Tasks\Services\RegisterTaskExecution;
 use App\Modules\Tasks\Services\RejectTaskExecution;
 use Illuminate\Http\JsonResponse;
@@ -69,5 +70,27 @@ class TaskExecutionController extends Controller
                 'rejected_at' => $record->rejection->created_at?->toISOString(),
             ],
         ];
+    }
+
+    public function approve(
+        Request $request,
+        int $task,
+        int $execution,
+        ApproveTaskExecution $approve,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        $record = $approve->execute(
+            $task,
+            $execution,
+            $request->user(),
+            $validated['reason'],
+        );
+
+        return response()->json([
+            'data' => $this->payload($record),
+        ], 201);
     }
 }

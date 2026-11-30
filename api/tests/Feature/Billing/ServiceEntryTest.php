@@ -10,6 +10,7 @@ use App\Modules\Properties\Models\Property;
 use App\Modules\Properties\Models\ServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -40,9 +41,11 @@ function billingTask(Property $property, ServiceProvider $provider, array $attri
     ], $attributes));
 }
 
-function completeAsStaff(Task $task): \Illuminate\Testing\TestResponse
+function completeAsStaff(Task $task): TestResponse
 {
-    return test()->postJson("/api/tasks/{$task->id}/complete");
+    return test()->postJson("/api/tasks/{$task->id}/complete", [
+        'reason' => 'Conclusão pela gestão para validação do registo de serviço.',
+    ]);
 }
 
 it('creates one entry when a task is completed and not again on repeat', function () {
