@@ -115,6 +115,7 @@ Route::middleware(['auth:sanctum', 'access.valid'])->group(function (): void {
         Route::post('/tasks/{task}/executions/{execution}/approve', [TaskExecutionController::class, 'approve'])
             ->whereNumber('task')
             ->whereNumber('execution');
+        Route::get('/task-executions/review-queue', [TaskExecutionController::class, 'reviewQueue']);
 
         // Bookings
         Route::get('/properties/{property}/bookings', [BookingController::class, 'index'])

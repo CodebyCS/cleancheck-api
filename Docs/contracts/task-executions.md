@@ -150,6 +150,26 @@ utilizador autenticado, o prestador atribuído no momento da intervenção
 (quando existe), o motivo e o instante. A ação e o evento são gravados
 na mesma transação.
 
+## Fila de revisão de execuções
+
+`GET /api/task-executions/review-queue` está disponível para `admin` e
+`supervisor`. A resposta `200` inclui `data`, `current_page` e `last_page`.
+A fila é paginada em 20 execuções por página. Usa `?page=2` para consultar
+a segunda página.
+
+A fila mostra a execução mais recente de cada tarefa quando esta ainda
+não foi aprovada nem rejeitada. Uma decisão retira a execução da fila.
+Se o prestador submeter uma correção após uma rejeição, a nova execução
+fica disponível para revisão.
+
+A revisão é opcional. Se a gestão decidir aprovar ou rejeitar, deve
+indicar um motivo. Cada item da fila inclui as respostas do checklist,
+as observações e os IDs das provas da execução. Os ficheiros são
+consultados através da rota de download protegida.
+
+Um pedido sem sessão válida recebe `401`. Um prestador autenticado
+recebe `403`.
+
 ## Validação local
 
 1. Autenticar um prestador ativo atribuído à tarefa.
