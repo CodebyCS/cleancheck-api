@@ -230,6 +230,16 @@ Apaga logicamente a task, sem mudar o estado. Resposta `204`. Erro `422` se a ta
 
 Conclui uma task `pending` ou `in_progress`, mesmo que não esteja atribuída ao utilizador staff autenticado, desde que `scheduled_start_at` já tenha sido atingido. Antes desse horário, responde `422` com erro em `scheduled_start_at`. A conclusão é idempotente e não exige foto nem vídeo. O sistema guarda o autor em `completed_by_user_id` e devolve o nome em `completed_by`.
 
+Corpo do pedido:
+
+```json
+{
+  "reason": "O prestador ficou sem acesso à aplicação."
+}
+```
+
+O campo `reason` é obrigatório e aceita texto até 500 caracteres. Se faltar, estiver vazio ou exceder o limite, a API responde `422` com erro em `reason`.
+
 Resposta `200` com o resource dentro de `data`.
 
 #### `POST /api/tasks/complete-many` (admin e supervisor)
@@ -241,13 +251,16 @@ Corpo:
 ```json
 {
   "task_ids": [12, 19],
-  "accept_missing_evidence": true
+  "accept_missing_evidence": true,
+  "reason": "Conclusão em lote após verificação pela gestão."
 }
 ```
 
 - `task_ids` é obrigatório e deve conter de 1 a 100 IDs distintos.
 
 - `accept_missing_evidence` é opcional e, por defeito, `false`.
+
+- `reason` é obrigatório e aceita texto até 500 caracteres. O mesmo motivo aplica-se às intervenções realizadas nesse lote. Se faltar, estiver vazio ou exceder o limite, a API responde `422` com erro em `reason`.
 
 - Se a seleção incluir uma task `completed` pelo prestador sem evidência e ainda sem aceite, é necessário enviar `accept_missing_evidence: true`. Sem essa confirmação, a API responde `422` e não conclui nenhuma task aberta do lote.
 

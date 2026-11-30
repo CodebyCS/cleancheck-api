@@ -3,6 +3,8 @@
 namespace App\Modules\Tasks\Actions;
 
 use App\Models\Task;
+use App\Modules\Tasks\Services\RecordTaskAuditEvent;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -30,15 +32,22 @@ class CompleteTask
     /**
      * The calling route must be protected for admin/supervisor.
      */
-    public function forStaff(int $taskId, int $userId): Task
+    public function forStaff(int $taskId, int $userId, string $reason): Task
     {
-        return DB::transaction(function () use ($taskId, $userId): Task {
+        return DB::transaction(function () use ($taskId, $userId, $reason): Task {
             $task = Task::query()
                 ->whereKey($taskId)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            return $this->completeTask($task, $userId, true);
+            $alreadyCompleted = $task->status === 'completed';
+            $completed = $this->completeTask($task, $userId, true);
+
+            if (! $alreadyCompleted) {
+                $this->audit->record($completed, $userId, 'staff_completed', $reason);
+            }
+
+            return $completed;
         });
     }
 
@@ -47,12 +56,16 @@ class CompleteTask
      *
      * If any task cannot be completed, the whole batch is rolled back.
      *
-     * @param array<int> $taskIds
-     * @return \Illuminate\Support\Collection<int, Task>
+     * @param  array<int>  $taskIds
+     * @return Collection<int, Task>
      */
-    public function forStaffMany(array $taskIds, int $userId, bool $acceptMissingEvidence = false,)
-    {
-        return DB::transaction(function () use ($taskIds, $userId, $acceptMissingEvidence) {
+    public function forStaffMany(
+        array $taskIds,
+        int $userId,
+        string $reason,
+        bool $acceptMissingEvidence = false,
+    ) {
+        return DB::transaction(function () use ($taskIds, $userId, $reason, $acceptMissingEvidence) {
             $tasks = Task::query()
                 ->with(['completedBy.role'])
                 ->withExists(['evidences as has_evidence'])
@@ -67,33 +80,42 @@ class CompleteTask
                 ]);
             }
 
-            return $tasks->map(function (Task $task) use ($userId, $acceptMissingEvidence): Task {
+            return $tasks->map(function (Task $task) use ($userId, $reason, $acceptMissingEvidence): Task {
                 $isMissingEvidence = $task->status === 'completed'
                     && $task->completedBy?->hasRole('service_provider') === true
-                    && !(bool) $task->has_evidence
+                    && ! (bool) $task->has_evidence
                     && $task->evidence_accepted_at === null;
 
-                if ($isMissingEvidence && !$acceptMissingEvidence) {
-                    throw ValidationException::withMessages([
-                        'accept_missing_evidence' => "A tarefa #{$task->id} está concluída, mas falta evidência. É necessário confirmar a aceitação.",
-                    ]);
-                }
+                if ($isMissingEvidence) {
+                    if (! $acceptMissingEvidence) {
+                        throw ValidationException::withMessages([
+                            'accept_missing_evidence' => "A tarefa #{$task->id} está concluída, mas falta evidência. É necessário confirmar a aceitação.",
+                        ]);
+                    }
 
-                if ($isMissingEvidence && $task->evidence_accepted_at === null) {
                     $task->update([
                         'evidence_accepted_at' => now(),
                         'evidence_accepted_by_user_id' => $userId,
                     ]);
 
+                    $this->audit->record($task, $userId, 'missing_evidence_accepted', $reason);
+
                     return $task->refresh();
                 }
 
-                return $this->completeTask($task, $userId, true);
+                $alreadyCompleted = $task->status === 'completed';
+                $completed = $this->completeTask($task, $userId, true);
+
+                if (! $alreadyCompleted) {
+                    $this->audit->record($completed, $userId, 'staff_completed', $reason);
+                }
+
+                return $completed;
             });
         });
     }
 
-    private function completeTask(Task $task, int $userId, bool $allowPending = false,): Task
+    private function completeTask(Task $task, int $userId, bool $allowPending = false): Task
     {
         // A repeat does not change the person who completed the task or alter the `completed_at` field.
         if ($task->status === 'completed') {
@@ -108,7 +130,7 @@ class CompleteTask
 
         if (
             $task->status !== 'in_progress'
-            && !($allowPending && $task->status === 'pending')
+            && ! ($allowPending && $task->status === 'pending')
         ) {
             throw ValidationException::withMessages([
                 'status' => 'Apenas tarefas pendentes ou em andamento podem ser concluídas pela equipa.',
@@ -124,4 +146,8 @@ class CompleteTask
 
         return $task->refresh();
     }
+
+    public function __construct(
+        private readonly RecordTaskAuditEvent $audit,
+    ) {}
 }

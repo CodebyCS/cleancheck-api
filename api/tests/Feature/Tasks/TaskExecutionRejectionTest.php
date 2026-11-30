@@ -5,6 +5,7 @@ use App\Models\TaskEvidence;
 use App\Models\TaskExecution;
 use App\Models\TaskExecutionRejection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -71,6 +72,13 @@ it('allows admins and supervisors to reject an execution with a reason up to 500
     $this->assertDatabaseHas('task_execution_rejections', [
         'task_execution_id' => $executionId,
         'rejected_by_user_id' => $staff->id,
+        'reason' => $reason,
+    ]);
+    $this->assertDatabaseHas('task_audit_events', [
+        'task_id' => $this->task->id,
+        'task_execution_id' => $executionId,
+        'actor_user_id' => $staff->id,
+        'action' => 'execution_rejected',
         'reason' => $reason,
     ]);
     $this->getJson('/api/tasks?status=rejected')->assertOk()
@@ -154,7 +162,7 @@ it('stores a correction as a new execution on the same task and preserves the re
 
     authenticateApiUser($this->author);
     $newEvidenceId = $this->postJson("/api/my/tasks/{$this->task->id}/evidence", [
-        'file' => Illuminate\Http\UploadedFile::fake()->create('corrected.jpg', 100, 'image/jpeg'),
+        'file' => UploadedFile::fake()->create('corrected.jpg', 100, 'image/jpeg'),
     ])->assertCreated()->json('data.id');
     $corrected = array_replace($this->body, [
         'idempotency_key' => (string) Str::uuid(),
@@ -285,4 +293,54 @@ it('rejects an execution only when it belongs to the route task and rolls back a
     } finally {
         DB::statement('DROP TRIGGER fail_task_execution_rejection');
     }
+});
+
+it('audits approval without changing the task status or execution author', function () {
+    $executionId = createTaskExecutionForRejectionTest();
+    $supervisor = userWithRole('supervisor');
+    $statusBeforeApproval = $this->task->fresh()->status;
+    $reason = 'Checklist e provas confirmadas.';
+    $url = "/api/tasks/{$this->task->id}/executions/{$executionId}";
+
+    authenticateApiUser($supervisor);
+
+    $this->postJson("{$url}/approve", ['reason' => $reason])
+        ->assertCreated();
+
+    $this->assertDatabaseHas('task_audit_events', [
+        'task_id' => $this->task->id,
+        'task_execution_id' => $executionId,
+        'actor_user_id' => $supervisor->id,
+        'action' => 'execution_approved',
+        'reason' => $reason,
+    ]);
+
+    expect($this->task->fresh()->status)->toBe($statusBeforeApproval)
+        ->and(TaskExecution::findOrFail($executionId)->user_id)->toBe($this->author->id);
+
+    $this->postJson("{$url}/reject", ['reason' => 'Tentativa de segunda decisão.'])
+        ->assertConflict();
+
+    $this->assertDatabaseCount('task_audit_events', 1);
+});
+
+it('requires a reason when a supervisor approves an execution', function () {
+    $executionId = createTaskExecutionForRejectionTest();
+    authenticateApiUser(userWithRole('supervisor'));
+
+    $this->postJson("/api/tasks/{$this->task->id}/executions/{$executionId}/approve")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason');
+
+    $this->assertDatabaseCount('task_audit_events', 0);
+});
+
+it('forbids a provider from approving an execution', function () {
+    $executionId = createTaskExecutionForRejectionTest();
+
+    $this->postJson("/api/tasks/{$this->task->id}/executions/{$executionId}/approve", [
+        'reason' => 'Tentativa de aprovação pelo prestador.',
+    ])->assertForbidden();
+
+    $this->assertDatabaseCount('task_audit_events', 0);
 });

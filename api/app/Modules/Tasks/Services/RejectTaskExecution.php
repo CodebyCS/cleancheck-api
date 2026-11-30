@@ -29,8 +29,11 @@ class RejectTaskExecution
                 ]);
             }
 
-            if ($execution->rejection()->exists()) {
-                abort(409, 'Esta execução já foi rejeitada.');
+            if ($execution->rejection()->exists()
+                || DB::table('task_audit_events')
+                    ->where('task_execution_id', $execution->id)
+                    ->exists()) {
+                abort(409, 'Esta execução já foi revista.');
             }
 
             TaskExecutionRejection::query()->create([
@@ -42,7 +45,19 @@ class RejectTaskExecution
             // Rejection changes only the task status; execution data and assignment stay intact.
             $task->update(['status' => 'rejected']);
 
+            $this->audit->record(
+                $task,
+                $reviewer->id,
+                'execution_rejected',
+                $reason,
+                $execution,
+            );
+
             return $execution->load(['evidences', 'rejection']);
         });
     }
+
+    public function __construct(
+        private readonly RecordTaskAuditEvent $audit,
+    ) {}
 }
