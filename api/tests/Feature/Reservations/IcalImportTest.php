@@ -123,7 +123,7 @@ it('keeps existing and conflicting bookings unchanged while importing a new UID 
     expect(Booking::count())->toBe($bookingCountBeforeReimport)
         ->and(Task::where('type', 'checkout_cleaning')->count())->toBe($cleaningCountBeforeReimport);
 
-    $import(
+    $mixedResponse = $import(
         $originalProperty->id,
         $calendar(
             $event($originalUid, '20261212', '20261214'),
@@ -136,10 +136,23 @@ it('keeps existing and conflicting bookings unchanged while importing a new UID 
         ->assertJsonCount(1, 'conflicts')
         ->assertJsonPath('conflicts.0.externalUid', $conflictingUid)
         ->assertJsonPath('conflicts.0.code', 'UID_ALREADY_ASSOCIATED_WITH_ANOTHER_PROPERTY')
+        ->assertJsonPath('conflicts.0.message', 'Esta reserva já está associada a outro imóvel e não foi importada.')
+        ->assertJsonPath('conflicts.0.properties.0.propertyId', $otherProperty->id)
+        ->assertJsonPath('conflicts.0.properties.0.propertyName', 'Outro imóvel do calendário misto')
         ->assertJsonCount(1, 'created')
         ->assertJsonPath('created.0.externalUid', $newUid)
         ->assertJsonCount(0, 'updated')
         ->assertJsonCount(0, 'cancelled');
+
+    expect(array_keys($mixedResponse->json('conflicts.0')))->toBe([
+        'externalUid',
+        'code',
+        'message',
+        'properties',
+    ])->and(array_keys($mixedResponse->json('conflicts.0.properties.0')))->toBe([
+        'propertyId',
+        'propertyName',
+    ]);
 
     $this->assertDatabaseCount('bookings', 3);
     $this->assertDatabaseCount('tasks', 2);
