@@ -128,6 +128,7 @@ Grava as reservas do ficheiro. Importar o mesmo ficheiro outra vez não cria dup
   "existing": [],
   "updated": [],
   "cancelled": [],
+  "conflicts": [],
   "ambiguous": [
     {
       "externalUid": "fict-inv-0006@cleancheck.test",
@@ -149,11 +150,16 @@ Grava as reservas do ficheiro. Importar o mesmo ficheiro outra vez não cria dup
 | `reserved`, novo | Sim | `created` |
 | `reserved`, já importado (mesma fonte + `externalUid`), com as mesmas datas | Não é alterado | `existing` |
 | `reserved`, já importado, com datas diferentes (só fontes URL) | Datas recebidas atualizadas; o ajuste local mantém-se | `updated` |
+| `reserved`, UID associado a outro imóvel | Não | `conflicts` |
 | `unknown` | Não | `ambiguous` |
 | `blocked` | Não | `skipped` |
 | Inválido (ver avisos) | Não | `warnings` |
 
 - A fonte (tipo `file`) é identificada pelo imóvel + canal e é reutilizada entre importações.
+- O `externalUid` fica reservado globalmente ao imóvel associado à primeira reserva. Importar o mesmo UID por outra fonte/imóvel não cria nem altera uma reserva ou tarefa no destino; o evento é devolvido em `conflicts`. O bloqueio é independente do nome do imóvel e da fonte.
+- Cada conflito inclui `externalUid`, `code: "UID_ALREADY_ASSOCIATED_WITH_ANOTHER_PROPERTY"`, uma mensagem e `properties` com os IDs e nomes dos imóveis associados. O web pode apresentar essa informação à pessoa que pediu a importação.
+- Dados antigos em que o UID já aparece associado a vários imóveis são mantidos sem alterações e tratados como ambíguos: o evento é recusado e `properties` lista os imóveis encontrados. Nenhum imóvel é escolhido como dono por suposição.
+- Um conflito é isolado por evento: os restantes eventos válidos do mesmo ficheiro continuam a ser importados normalmente.
 - Cada importação fica registada em `sync_runs` (ver "Registo de tentativas").
 - As reservas são gravadas numa só transação: se a gravação falhar, nada desta importação fica gravado e os dados anteriores mantêm-se.
 - A importação por ficheiro **nunca cancela nem atualiza** reservas: uma reserva já importada vai sempre para `existing`, e `cancelled` e `updated` vêm sempre vazios. Ver "Cancelamentos" e "Alterações" nas Fontes URL.
@@ -333,6 +339,28 @@ Conta ativa, **qualquer perfil** · JSON · cada pessoa vê só os seus avisos. 
 
 `GET /api/booking-notices/{id}` → `200` com o aviso em `data`, no formato da listagem.
 
+### Contexto da mudança (`change`)
+
+Cada aviso inclui o contexto gravado no momento em que foi criado:
+
+```json
+"change": {
+  "taskStatus": "in_progress",
+  "executionPreserved": true,
+  "action": "continue_task"
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `taskStatus` | Estado da tarefa quando o aviso foi criado (`null` para a equipa e para avisos anteriores a este campo). |
+| `executionPreserved` | `true` quando a mudança chegou com a tarefa já iniciada ou concluída: a execução, o horário, as notas e os impedimentos não são alterados. Para a equipa, indica que alguma tarefa da reserva foi mantida. |
+| `action` | Próximo passo: `check_new_schedule`, `continue_task`, `contact_supervisor`, `review_started_task`, `open_task` ou `none` (`null` em avisos antigos). |
+
+- Processar outra vez a mesma mudança (repetição da sincronização ou do job) não cria um aviso nem volta a marcá-lo como não lido.
+- Uma mudança real que regressa a datas anteriores (A → B → A) volta a mostrar o aviso como não lido.
+- Não há novos valores de `type`; os clientes que não conhecem `change` podem ignorá-lo.
+
 #### Marcar como lido
 
 `PATCH /api/booking-notices/{id}/read` → `200` com o aviso em `data`.
@@ -343,7 +371,7 @@ Conta ativa, **qualquer perfil** · JSON · cada pessoa vê só os seus avisos. 
 
 ### Acesso removido
 
-- `task.available: false` quando a tarefa já não está atribuída a quem recebeu o aviso (reatribuída ou removida).
+- `task.available: false` quando a tarefa já não está atribuída a quem recebeu o aviso (reatribuída, cancelada ou removida). É sempre o caso em `task_unassigned`.
 - O aviso continua visível. A tarefa deixa de abrir: `GET /api/my/tasks/{id}` (prestador) responde `404`.
 - O cliente mostra o aviso sem ligação à tarefa.
 

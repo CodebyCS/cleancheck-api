@@ -105,14 +105,24 @@ final class IcalFetcher
                     },
                 ])
                 ->get($url);
-        } catch (ConnectionException|TransferException) {
+        } catch (ConnectionException|TransferException $e) {
             throw $tooLarge
                 ? $this->tooLarge()
-                : new IcalFetchException(
-                    IcalErrorCode::FetchFailed,
-                    "Não foi possível ligar ao servidor {$host} (tempo esgotado ou ligação recusada).",
-                );
+                : new IcalFetchException(IcalErrorCode::FetchFailed, $this->connectionMessage($e, $host));
         }
+    }
+
+    private function connectionMessage(\Throwable $e, string $host): string
+    {
+        preg_match('/cURL error (\d+)/', $e->getMessage(), $m);
+
+        return match ((int) ($m[1] ?? 0)) {
+            // 60/77: no CA bundle or untrusted certificate; 35: TLS handshake failed.
+            35, 60, 77 => "Não foi possível validar o certificado HTTPS de {$host}. Confirme a configuração de certificados (curl.cainfo) do PHP no servidor da API.",
+            28 => "O servidor {$host} demorou demasiado a responder (tempo esgotado).",
+            6 => "Não foi possível encontrar o servidor {$host}.",
+            default => "Não foi possível ligar ao servidor {$host} (ligação recusada ou rede indisponível).",
+        };
     }
 
     private function body(Response $response, string $host): string

@@ -87,7 +87,10 @@ it('revokes the old provider access after reassignment and preserves prior imped
     $this->getJson('/api/my/tasks')->assertOk()->assertJsonCount(1, 'data');
     $this->getJson("/api/my/tasks/{$task->id}")->assertOk()->assertJsonPath('data.id', $task->id);
     authenticateApiUser(userWithRole('admin'));
-    $this->patchJson("/api/tasks/{$task->id}", ['service_provider_id' => $b->id])->assertOk();
+    $this->patchJson("/api/tasks/{$task->id}", [
+        'service_provider_id' => $b->id,
+        'expected_assignment_version' => (int) ($task->assignmentHistory()->max('id') ?? 0),
+    ])->assertOk();
     authenticateApiUser($a->user);
     $this->postJson("/api/tasks/{$task->id}/impediments", impedimentBody('cccccccc-cccc-4ccc-8ccc-cccccccccccc'))->assertForbidden();
     $this->getJson('/api/my/tasks')->assertOk()->assertJsonCount(0, 'data');
