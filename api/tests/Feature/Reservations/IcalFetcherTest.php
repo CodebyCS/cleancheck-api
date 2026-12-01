@@ -113,6 +113,22 @@ it('fails when the server cannot be reached', function () {
     expect(fetchErrorCode(FETCH_FEED_URL))->toBe(IcalErrorCode::FetchFailed);
 });
 
+it('names the real cause of a connection failure', function (string $curlError, string $expected) {
+    Http::fake(fn () => throw new Illuminate\Http\Client\ConnectionException($curlError));
+
+    try {
+        app(IcalFetcher::class)->fetch(FETCH_FEED_URL);
+        $this->fail('The fetch should have failed.');
+    } catch (IcalFetchException $e) {
+        expect($e->errorCode)->toBe(IcalErrorCode::FetchFailed)
+            ->and($e->getMessage())->toContain($expected);
+    }
+})->with([
+    'missing CA bundle' => ['cURL error 60: SSL certificate problem: unable to get local issuer certificate', 'certificado HTTPS'],
+    'timeout' => ['cURL error 28: Connection timed out after 5001 milliseconds', 'tempo esgotado'],
+    'refused' => ['cURL error 7: Failed to connect', 'ligação recusada'],
+]);
+
 it('fails when the host does not exist', function () {
     Http::fake();
 
