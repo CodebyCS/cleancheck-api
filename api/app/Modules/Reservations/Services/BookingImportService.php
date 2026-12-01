@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Reservations\Services;
 
 use App\Modules\Reservations\DTO\ImportResult;
+use App\Modules\Reservations\DTO\BookingImportConflict;
 use App\Modules\Reservations\DTO\ParseResult;
 use App\Modules\Reservations\DTO\ParseWarning;
 use App\Modules\Reservations\DTO\ReservationEvent;
@@ -126,6 +127,7 @@ final class BookingImportService
         $updated = [];
         $ambiguous = [];
         $skipped = [];
+        $conflicts = [];
 
         foreach ($result->events as $event) {
             if ($event->status === ReservationStatus::Unknown) {
@@ -136,6 +138,13 @@ final class BookingImportService
 
             if ($event->status !== ReservationStatus::Reserved) {
                 $skipped[] = $event;
+
+                continue;
+            }
+
+            $claim = $this->claimUidForProperty($event->externalUid, (int) $source->property_id);
+            if ($claim['conflict']) {
+                $conflicts[] = new BookingImportConflict($event->externalUid, $claim['properties']);
 
                 continue;
             }
@@ -168,7 +177,89 @@ final class BookingImportService
 
         $cancelled = $liveFeed ? $this->cancelMissing($source, $result) : [];
 
-        return new ImportResult($created, $existing, $ambiguous, $skipped, $result->warnings, $cancelled, $updated);
+        return new ImportResult($created, $existing, $ambiguous, $skipped, $result->warnings, $cancelled, $updated, $conflicts);
+    }
+
+    /**
+     * Reserve a UID globally for the property. The unique UID claim serializes concurrent
+     * imports from different sources; legacy multi-property associations are kept ambiguous.
+     *
+     * @return array{conflict: bool, properties: array<int, array{propertyId: int, propertyName: string|null}>}
+     */
+    private function claimUidForProperty(string $externalUid, int $propertyId): array
+    {
+        $associatedProperties = $this->propertiesAlreadyUsingUid($externalUid);
+        $claimPropertyId = count($associatedProperties) === 1
+            ? $associatedProperties[0]['propertyId']
+            : (count($associatedProperties) > 1 ? null : $propertyId);
+
+        DB::table('booking_uid_property_claims')->insertOrIgnore([
+            'external_uid' => $externalUid,
+            'property_id' => $claimPropertyId,
+            'has_conflicting_properties' => count($associatedProperties) > 1,
+        ]);
+
+        $claim = DB::table('booking_uid_property_claims')
+            ->where('external_uid', $externalUid)
+            ->lockForUpdate()
+            ->first();
+
+        // Also detect legacy or out-of-band rows added after the claim table was populated.
+        $knownPropertyIds = array_column($associatedProperties, 'propertyId');
+        if ($claim->property_id !== null) {
+            $knownPropertyIds[] = (int) $claim->property_id;
+        }
+        $knownPropertyIds = array_values(array_unique($knownPropertyIds));
+        $conflict = (bool) $claim->has_conflicting_properties
+            || $claim->property_id === null
+            || (int) $claim->property_id !== $propertyId
+            || count($knownPropertyIds) > 1;
+
+        if (count($knownPropertyIds) > 1 && ! $claim->has_conflicting_properties) {
+            DB::table('booking_uid_property_claims')
+                ->where('external_uid', $externalUid)
+                ->update(['property_id' => null, 'has_conflicting_properties' => true]);
+        }
+
+        if (! $conflict) {
+            return ['conflict' => false, 'properties' => []];
+        }
+
+        $propertyIds = $knownPropertyIds;
+        if ($propertyIds === []) {
+            $propertyIds = array_column($this->propertiesAlreadyUsingUid($externalUid), 'propertyId');
+        }
+
+        $propertyNames = DB::table('properties')
+            ->whereIn('id', $propertyIds)
+            ->get(['id', 'name'])
+            ->mapWithKeys(fn ($property) => [(int) $property->id => $property->name])
+            ->all();
+        sort($propertyIds);
+        $properties = array_map(fn (int $id) => [
+            'propertyId' => $id,
+            'propertyName' => $propertyNames[$id] ?? null,
+        ], $propertyIds);
+
+        return ['conflict' => true, 'properties' => $properties];
+    }
+
+    /** @return array<int, array{propertyId: int, propertyName: string|null}> */
+    private function propertiesAlreadyUsingUid(string $externalUid): array
+    {
+        return DB::table('bookings')
+            ->join('booking_sources', 'booking_sources.id', '=', 'bookings.booking_source_id')
+            ->leftJoin('properties', 'properties.id', '=', 'booking_sources.property_id')
+            ->where('bookings.external_uid', $externalUid)
+            ->select('booking_sources.property_id', 'properties.name')
+            ->distinct()
+            ->orderBy('booking_sources.property_id')
+            ->get()
+            ->map(fn ($property) => [
+                'propertyId' => (int) $property->property_id,
+                'propertyName' => $property->name,
+            ])
+            ->all();
     }
 
     private function sourceDatesChanged(Booking $booking, ReservationEvent $event): bool

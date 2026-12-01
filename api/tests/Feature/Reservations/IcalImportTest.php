@@ -53,6 +53,48 @@ it('reports existing bookings when the same file is imported again', function ()
     $this->assertDatabaseCount('bookings', 3);
 });
 
+it('reports when a UID belongs to another property and does not create destination bookings or tasks', function () {
+    $user = userWithRole('supervisor');
+    $originalProperty = icalProperty(['name' => 'Imóvel de origem fictício']);
+    $destinationProperty = icalProperty(['name' => 'Imóvel pedido fictício']);
+
+    authenticateApiUser($user);
+    $this->post(ICAL_IMPORT_URL, [
+        'file' => icalUpload('airbnb-valid.ics'),
+        'property_id' => $originalProperty->id,
+    ], ['Accept' => 'application/json'])->assertOk();
+
+    authenticateApiUser($user);
+    $this->post(ICAL_IMPORT_URL, [
+        'file' => icalUpload('airbnb-valid.ics'),
+        'property_id' => $destinationProperty->id,
+    ], ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonCount(3, 'conflicts')
+        ->assertJsonPath('conflicts.0.code', 'UID_ALREADY_ASSOCIATED_WITH_ANOTHER_PROPERTY')
+        ->assertJsonPath('conflicts.0.message', 'Esta reserva já está associada a outro imóvel e não foi importada.')
+        ->assertJsonPath('conflicts.0.properties.0.propertyId', $originalProperty->id)
+        ->assertJsonPath('conflicts.0.properties.0.propertyName', 'Imóvel de origem fictício')
+        ->assertJsonCount(0, 'created');
+
+    $this->assertDatabaseCount('bookings', 3);
+    $this->assertDatabaseCount('tasks', 0);
+    Event::assertDispatchedTimes(BookingImported::class, 3);
+
+    authenticateApiUser($user);
+    $this->post(ICAL_IMPORT_URL, [
+        'file' => icalUpload('airbnb-valid.ics'),
+        'property_id' => $originalProperty->id,
+    ], ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonCount(3, 'existing')
+        ->assertJsonCount(0, 'created')
+        ->assertJsonCount(0, 'conflicts');
+
+    $this->assertDatabaseCount('bookings', 3);
+    Event::assertDispatchedTimes(BookingImported::class, 6);
+});
+
 it('lists ambiguous events and warnings without saving them', function () {
     authenticateApiUser(userWithRole('supervisor'));
     $this->post(ICAL_IMPORT_URL, [

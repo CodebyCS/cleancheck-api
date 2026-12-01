@@ -34,7 +34,14 @@ final class IcalImportResource extends JsonResource
             'created' => array_map(fn (Booking $booking) => $this->booking($booking), $result->created),
             'existing' => array_map(fn (Booking $booking) => $this->booking($booking), $result->existing),
             'updated' => array_map(fn (Booking $booking) => $this->booking($booking), $result->updated),
-            'cancelled' => array_map(fn (Booking $booking) => $this->booking($booking), $result->cancelled),          'ambiguous' => array_map(fn (ReservationEvent $event) => $this->event($event), $result->ambiguous),
+            'cancelled' => array_map(fn (Booking $booking) => $this->booking($booking), $result->cancelled),
+            'ambiguous' => array_map(fn (ReservationEvent $event) => $this->event($event), $result->ambiguous),
+            'conflicts' => array_map(fn ($conflict) => [
+                'externalUid' => $conflict->externalUid,
+                'code' => 'UID_ALREADY_ASSOCIATED_WITH_ANOTHER_PROPERTY',
+                'message' => 'Esta reserva já está associada a outro imóvel e não foi importada.',
+                'properties' => $conflict->properties,
+            ], $result->conflicts),
             'skipped' => array_map(fn (ReservationEvent $event) => $this->event($event), $result->skipped),
             'warnings' => array_map(fn (ParseWarning $warning) => [
                 'uid' => $warning->uid,
