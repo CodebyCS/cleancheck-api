@@ -128,6 +128,7 @@ Grava as reservas do ficheiro. Importar o mesmo ficheiro outra vez não cria dup
   "existing": [],
   "updated": [],
   "cancelled": [],
+  "conflicts": [],
   "ambiguous": [
     {
       "externalUid": "fict-inv-0006@cleancheck.test",
@@ -149,11 +150,16 @@ Grava as reservas do ficheiro. Importar o mesmo ficheiro outra vez não cria dup
 | `reserved`, novo | Sim | `created` |
 | `reserved`, já importado (mesma fonte + `externalUid`), com as mesmas datas | Não é alterado | `existing` |
 | `reserved`, já importado, com datas diferentes (só fontes URL) | Datas recebidas atualizadas; o ajuste local mantém-se | `updated` |
+| `reserved`, UID associado a outro imóvel | Não | `conflicts` |
 | `unknown` | Não | `ambiguous` |
 | `blocked` | Não | `skipped` |
 | Inválido (ver avisos) | Não | `warnings` |
 
 - A fonte (tipo `file`) é identificada pelo imóvel + canal e é reutilizada entre importações.
+- O `externalUid` fica reservado globalmente ao imóvel associado à primeira reserva. Importar o mesmo UID por outra fonte/imóvel não cria nem altera uma reserva ou tarefa no destino; o evento é devolvido em `conflicts`. O bloqueio é independente do nome do imóvel e da fonte.
+- Cada conflito inclui `externalUid`, `code: "UID_ALREADY_ASSOCIATED_WITH_ANOTHER_PROPERTY"`, uma mensagem e `properties` com os IDs e nomes dos imóveis associados. O web pode apresentar essa informação à pessoa que pediu a importação.
+- Dados antigos em que o UID já aparece associado a vários imóveis são mantidos sem alterações e tratados como ambíguos: o evento é recusado e `properties` lista os imóveis encontrados. Nenhum imóvel é escolhido como dono por suposição.
+- Um conflito é isolado por evento: os restantes eventos válidos do mesmo ficheiro continuam a ser importados normalmente.
 - Cada importação fica registada em `sync_runs` (ver "Registo de tentativas").
 - As reservas são gravadas numa só transação: se a gravação falhar, nada desta importação fica gravado e os dados anteriores mantêm-se.
 - A importação por ficheiro **nunca cancela nem atualiza** reservas: uma reserva já importada vai sempre para `existing`, e `cancelled` e `updated` vêm sempre vazios. Ver "Cancelamentos" e "Alterações" nas Fontes URL.

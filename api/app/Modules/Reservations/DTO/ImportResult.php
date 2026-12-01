@@ -16,6 +16,7 @@ final readonly class ImportResult
      * @param ParseWarning[] $warnings
      * @param Booking[] $cancelled
      * @param Booking[] $updated
+     * @param BookingImportConflict[] $conflicts
      */
     public function __construct(
         public array $created = [],
@@ -25,6 +26,7 @@ final readonly class ImportResult
         public array $warnings = [],
         public array $cancelled = [],
         public array $updated = [],
+        public array $conflicts = [],
     ) {
     }
 }
