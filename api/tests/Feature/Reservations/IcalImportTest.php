@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use App\Modules\Reservations\Events\BookingImported;
+use App\Models\Task;
+use App\Modules\Reservations\Models\Booking;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Http\UploadedFile;
 
 uses(RefreshDatabase::class);
 
@@ -51,6 +54,106 @@ it('reports existing bookings when the same file is imported again', function ()
         ->assertJsonCount(3, 'existing');
 
     $this->assertDatabaseCount('bookings', 3);
+});
+
+it('keeps existing and conflicting bookings unchanged while importing a new UID from a mixed calendar', function () {
+    $user = userWithRole('supervisor');
+    $originalProperty = icalProperty(['name' => 'Imóvel original do calendário misto']);
+    $otherProperty = icalProperty(['name' => 'Outro imóvel do calendário misto']);
+
+    $event = static fn (string $uid, string $checkIn, string $checkOut): string => implode("\r\n", [
+        'BEGIN:VEVENT',
+        "UID:$uid",
+        'DTSTAMP:20261201T120000Z',
+        "DTSTART;VALUE=DATE:$checkIn",
+        "DTEND;VALUE=DATE:$checkOut",
+        'SUMMARY:Reserved',
+        'END:VEVENT',
+    ]);
+    $calendar = static fn (string ...$events): string => implode("\r\n", [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//CleanCheck//Mixed Import Test//EN',
+        ...$events,
+        'END:VCALENDAR',
+        '',
+    ]);
+    $import = function (int $propertyId, string $contents) use ($user) {
+        authenticateApiUser($user);
+
+        return $this->post(ICAL_IMPORT_URL, [
+            'file' => UploadedFile::fake()->createWithContent('mixed-calendar.ics', $contents),
+            'property_id' => $propertyId,
+        ], ['Accept' => 'application/json'])->assertOk();
+    };
+
+    $originalUid = 'mixed-existing-original@cleancheck.test';
+    $conflictingUid = 'mixed-conflicting-other-property@cleancheck.test';
+    $newUid = 'mixed-new-valid@cleancheck.test';
+
+    $import($originalProperty->id, $calendar($event($originalUid, '20261210', '20261212')))
+        ->assertJsonCount(1, 'created');
+    $originalBooking = Booking::where('external_uid', $originalUid)->firstOrFail();
+    $originalTask = Task::factory()->create([
+        'booking_id' => $originalBooking->id,
+        'property_id' => $originalProperty->id,
+        'type' => 'checkout_cleaning',
+    ]);
+
+    $import($otherProperty->id, $calendar($event($conflictingUid, '20261215', '20261217')))
+        ->assertJsonCount(1, 'created');
+    $foreignBooking = Booking::where('external_uid', $conflictingUid)->firstOrFail();
+    $foreignTask = Task::factory()->create([
+        'booking_id' => $foreignBooking->id,
+        'property_id' => $otherProperty->id,
+        'type' => 'checkout_cleaning',
+    ]);
+
+    $originalBookingSnapshot = $originalBooking->fresh()->getRawOriginal();
+    $foreignBookingSnapshot = $foreignBooking->fresh()->getRawOriginal();
+    $originalTaskSnapshot = $originalTask->fresh()->getRawOriginal();
+    $foreignTaskSnapshot = $foreignTask->fresh()->getRawOriginal();
+    $bookingCountBeforeReimport = Booking::count();
+    $cleaningCountBeforeReimport = Task::where('type', 'checkout_cleaning')->count();
+
+    $import($originalProperty->id, $calendar($event($originalUid, '20261211', '20261213')))
+        ->assertJsonCount(0, 'created')
+        ->assertJsonCount(1, 'existing');
+
+    expect(Booking::count())->toBe($bookingCountBeforeReimport)
+        ->and(Task::where('type', 'checkout_cleaning')->count())->toBe($cleaningCountBeforeReimport);
+
+    $import(
+        $originalProperty->id,
+        $calendar(
+            $event($originalUid, '20261212', '20261214'),
+            $event($conflictingUid, '20261218', '20261220'),
+            $event($newUid, '20261223', '20261225'),
+        ),
+    )
+        ->assertJsonCount(1, 'existing')
+        ->assertJsonPath('existing.0.externalUid', $originalUid)
+        ->assertJsonCount(1, 'conflicts')
+        ->assertJsonPath('conflicts.0.externalUid', $conflictingUid)
+        ->assertJsonPath('conflicts.0.code', 'UID_ALREADY_ASSOCIATED_WITH_ANOTHER_PROPERTY')
+        ->assertJsonCount(1, 'created')
+        ->assertJsonPath('created.0.externalUid', $newUid)
+        ->assertJsonCount(0, 'updated')
+        ->assertJsonCount(0, 'cancelled');
+
+    $this->assertDatabaseCount('bookings', 3);
+    $this->assertDatabaseCount('tasks', 2);
+    $this->assertDatabaseMissing('bookings', [
+        'booking_source_id' => $originalBooking->booking_source_id,
+        'external_uid' => $conflictingUid,
+    ]);
+    expect(Booking::where('external_uid', $originalUid)->count())->toBe(1)
+        ->and(Booking::where('external_uid', $conflictingUid)->count())->toBe(1)
+        ->and(Booking::where('external_uid', $newUid)->count())->toBe(1)
+        ->and($originalBooking->fresh()->getRawOriginal())->toEqual($originalBookingSnapshot)
+        ->and($foreignBooking->fresh()->getRawOriginal())->toEqual($foreignBookingSnapshot)
+        ->and($originalTask->fresh()->getRawOriginal())->toEqual($originalTaskSnapshot)
+        ->and($foreignTask->fresh()->getRawOriginal())->toEqual($foreignTaskSnapshot);
 });
 
 it('reports when a UID belongs to another property and does not create destination bookings or tasks', function () {
